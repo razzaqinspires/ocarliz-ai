@@ -1,0 +1,10 @@
+import { OcarLizAgent } from './core/agent.js';
+import { OllamaProvider } from './providers/ollama-provider.js';
+import { JsonlMemoryStore } from './storage/memory-store.js';
+import { createApiServer } from './http/server.js';
+const env = (key, fallback) => process.env[key] ?? fallback;
+const host = env('HOST', '127.0.0.1'); const port = Number(env('PORT', '8787'));
+const provider = new OllamaProvider({ baseUrl: env('OLLAMA_URL', 'http://127.0.0.1:11434'), model: env('OLLAMA_MODEL', 'qwen2.5:3b') });
+const memory = new JsonlMemoryStore(`${env('MEMORY_DIR', './data')}/memory.jsonl`);
+const agent = new OcarLizAgent({ provider, memory, maxContext: Number(env('MAX_CONTEXT_MESSAGES', '16')) });
+createApiServer({ agent, token: env('OCARLIZ_API_TOKEN', ''), host, port });
