@@ -1,26 +1,35 @@
 # OCARLIZ AI
 
-Independent AI runtime for the OCARLIZ ecosystem. This repository owns conversational orchestration, context selection, per-user JSONL memory, a local model-provider adapter, and an authenticated HTTP API. The WhatsApp bot is a separate client.
+Independent AI service for the OCARLIZ ecosystem. The AI server owns model inference, provider selection/fallback, conversation memory, and the authenticated HTTP API. OCARLIZ BOT is a separate client.
 
 ## Architecture
-- `OcarLizAgent`: validation, prompt assembly, context selection, response orchestration.
-- `OllamaProvider`: local open-weight inference; no hosted API key required.
-- `JsonlMemoryStore`: append-only conversation journal.
-- HTTP API: `GET /health`, authenticated `POST /v1/chat`.
+- Ollama local inference (no API key) with ordered fallback models.
+- Optional local OpenAI-compatible endpoints such as llama.cpp server and LM Studio.
+- Provider manager tries configured providers in order and reports per-provider health.
+- Per-user JSONL memory stays in this repository, not in the WhatsApp bot database.
+- Authenticated `POST /v1/chat` and public non-sensitive `GET /health`.
 
-This is an independently assembled AI application, not a claim that a foundation model was trained from random initialization. The first inference backend is a locally hosted open-weight model. Training a tokenizer and foundation model requires a separate dataset, evaluation, and GPU training pipeline.
-
-## Setup
-Node.js 22+, Ollama, then:
+## Run
+Node.js 22+, Ollama installed and running:
 ```bash
+npm install
 cp .env.example .env
 ollama pull qwen2.5:3b
+ollama pull llama3.2:3b
 npm start
 ```
-Set a long random `OCARLIZ_API_TOKEN`. Keep the API on a private network or behind TLS, authentication, and rate limiting.
+Generate a long random token and set the same value in `OCARLIZ_API_TOKEN` here and `AI_API_TOKEN` in OCARLIZ BOT. Keep this API on a private network or behind TLS and a reverse proxy.
+
+## Provider fallback order
+1. Primary Ollama model.
+2. Optional Ollama fallback model.
+3. Optional llama.cpp OpenAI-compatible server.
+4. Optional LM Studio OpenAI-compatible server.
+
+A provider is included only when configured. The AI service does not silently claim a model is trained from scratch: the current inference foundation is an open-weight model hosted locally. Custom tokenizer/model training and fine-tuning are separate future research pipelines.
 
 ## API
-`POST /v1/chat` with `Authorization: Bearer <token>` and JSON `{\"userId\":\"user-123\",\"message\":\"Hello\"}`.
+`POST /v1/chat` with `Authorization: Bearer <token>` and JSON `{"userId":"user-123","message":"Hello","userName":"Guest"}`.
 
-## Roadmap
-Tokenizer/dataset pipeline, evaluation harness, retrieval memory, fine-tuning experiments, streaming, observability, and multi-worker inference.
+## Security
+Do not commit `.env`, `data/`, user memory, or secrets. Bind to localhost/private interface unless protected by HTTPS, authentication, and rate limiting.
