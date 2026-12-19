@@ -19,10 +19,13 @@ export function createApiServer({ agent, providerManager, token, host, port }) {
       res.end(JSON.stringify(data));
     };
 
-    if (req.method === 'GET' && req.url === '/health') {
+    // Vercel Container Runtime may forward the container invocation at the
+    // root path. Accept the method-specific root route as well as local paths.
+    const requestPath = String(req.url || '/').split('?')[0];
+    if (req.method === 'GET' && (requestPath === '/health' || requestPath === '/')) {
       return send(200, { ok: true, service: 'ocarliz-ai', providers: await providerManager.health() });
     }
-    if (req.method !== 'POST' || req.url !== '/v1/chat') {
+    if (req.method !== 'POST' || (requestPath !== '/v1/chat' && requestPath !== '/')) {
       return send(404, { error: 'not_found' });
     }
     if (!authorized(req.headers.authorization, token)) {
