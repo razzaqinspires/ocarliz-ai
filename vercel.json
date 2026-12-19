@@ -1,11 +1,4 @@
 {
-  "rewrites": [
-    { "source": "/health", "destination": "/api/health" },
-    { "source": "/v1/chat", "destination": "/api/v1/chat" }
-  ],
-  "functions": {
-    "api/v1/chat.js": {
-      "maxDuration": 180
-    }
-  }
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "container"
 }
