@@ -1,14 +1,14 @@
 # OCARLIZ AI
 
-Independent AI inference service for the OCARLIZ ecosystem. The AI server owns model inference, provider selection/fallback, conversation memory, and the authenticated HTTP API. OCARLIZ BOT is a separate client.
+Independent AI inference service for the OCARLIZ ecosystem. The AI server owns model inference, provider selection, conversation context, and the authenticated HTTP API. OCARLIZ BOT remains a separate WhatsApp client.
 
 ## Architecture
 
-- **OCARLIZ BOT** remains a separate WhatsApp application and client.
-- **OCARLIZ AI** is a persistent Node.js API service.
-- **Ollama** runs as a separate inference process/service and is reached through `OLLAMA_BASE_URL`.
-- **Vercel** can host the HTTPS API gateway in this repository; it proxies authenticated requests to the persistent OCARLIZ AI runtime.
-- The runtime keeps per-user conversation records in JSONL. Mount persistent storage at `/data` and set `MEMORY_DIR=/data` in production.
+- **OCARLIZ BOT** is a separate WhatsApp application and API client.
+- **OCARLIZ AI** is the independent HTTP API and model inference runtime.
+- **Ollama** runs privately inside the OCARLIZ AI container on loopback. Its unauthenticated port is not exposed publicly.
+- **Vercel Container Runtime** runs the Node.js API and Ollama CPU runtime in one container image.
+- The public API is protected by an encrypted OCARLIZ_API_TOKEN environment variable.
 
 ## Local run
 
@@ -22,11 +22,11 @@ ollama pull llama3.2:3b
 npm start
 ```
 
-Set a long random `OCARLIZ_API_TOKEN`. Keep the API private or behind HTTPS. The `/v1/chat` endpoint requires `Authorization: Bearer <token>`; `/health` exposes only provider health metadata.
+Set a long random OCARLIZ_API_TOKEN. Keep the API private or behind HTTPS. The /v1/chat endpoint requires Authorization: Bearer <token>; /health exposes provider health metadata.
 
 ## API contract
 
-`POST /v1/chat`
+POST /v1/chat
 
 ```json
 {
@@ -40,7 +40,7 @@ Set a long random `OCARLIZ_API_TOKEN`. Keep the API private or behind HTTPS. The
 }
 ```
 
-The optional compact `history` field lets the bot provide its current context without duplicating previously persisted context. If omitted, the AI service uses its own JSONL conversation history.
+The optional compact history field lets the bot provide its current context without duplicating persisted context. When it is supplied, the agent uses it as the request context.
 
 ## Provider fallback order
 
@@ -51,40 +51,34 @@ The optional compact `history` field lets the bot provide its current context wi
 
 A provider is included only when configured. The current inference foundation is an open-weight model hosted by us; it is not a model trained from scratch. Custom pretraining and fine-tuning are separate research pipelines.
 
-## Deployment
+## Vercel Container Runtime
 
-### Persistent AI runtime
+The Vercel project is configured with the container framework and uses Dockerfile.vercel. That image contains:
 
-Run `npm start` on a persistent container/server. Configure:
+- Node.js 24 and the OCARLIZ HTTP API.
+- A CPU-only Ollama runtime.
+- The qwen2.5:0.5b model pre-pulled during image build, so normal container startup does not need to fetch model weights.
+- Ollama bound to 127.0.0.1:11434; only the authenticated Node API is exposed on the Vercel HTTP port.
 
-- `HOST=0.0.0.0`
-- `PORT` to the platform-provided port (or `8787`)
-- `OCARLIZ_API_TOKEN` to the same secret configured at the gateway
-- `OLLAMA_BASE_URL` to the private Ollama service URL
-- `OLLAMA_MODEL=qwen2.5:3b`
-- `OLLAMA_FALLBACK_MODEL=llama3.2:3b`
-- `MEMORY_DIR=/data` with a persistent volume mounted at `/data`
+Required Vercel Production environment variable:
 
-Do not expose Ollama's unauthenticated port publicly. Keep it on the host's private service network.
+- OCARLIZ_API_TOKEN: an encrypted random secret of at least 32 characters.
 
-### Vercel HTTPS gateway
+Container defaults are HOST=0.0.0.0, PORT=80, OLLAMA_MODEL=qwen2.5:0.5b, and a single loaded model / inference slot. These defaults are deliberately conservative for the current Hobby account. Vercel's current Hobby Function/Container limits are 2 GB RAM, 1 vCPU, and up to 300 seconds per request. The 0.5B model is a resource-constrained baseline; larger models such as 3B are not configured for this deployment.
 
-This repository also contains Vercel Functions. Set these encrypted Production environment variables:
+Vercel container instances can scale down when idle and their local filesystem is not durable. The runtime therefore writes its optional JSONL memory under /tmp; this must not be treated as durable storage. OCARLIZ BOT should continue sending its recent history with each request. A durable cross-instance memory store requires an external database or object store.
 
-- `OCARLIZ_UPSTREAM_URL`: base URL of the persistent AI runtime, without a trailing slash.
-- `OCARLIZ_API_TOKEN`: the shared bearer token used by the gateway and AI runtime.
+The container does not run Docker Compose. Ollama and the Node API are started as two processes inside the same Vercel container; the Ollama HTTP port remains private.
 
-The gateway exposes `GET /health` and authenticated `POST /v1/chat`. The Vercel function does not run Ollama and does not store conversation memory; it forwards requests to the persistent runtime.
-
-### OCARLIZ BOT
+## OCARLIZ BOT connection
 
 Set these private environment variables on the bot host:
 
-- `OCARLIZ_AI_URL=https://ocarliz-ai.vercel.app`
-- `OCARLIZ_AI_TOKEN`: same bearer token as the gateway.
+- OCARLIZ_AI_URL=https://ocarliz-ai.vercel.app
+- OCARLIZ_AI_TOKEN: the same secret as OCARLIZ_API_TOKEN on the AI server.
 
 The bot tries the remote OCARLIZ AI API first, then retains its configured local provider fallback if the remote service cannot be reached.
 
 ## Security
 
-Do not commit `.env`, `data/`, user memory, API tokens, or model files. Use HTTPS for external traffic. Keep the Ollama endpoint private and protect the public chat endpoint with a long random bearer token. Apply request limits and monitor inference latency and resource usage.
+Do not commit .env, data/, user memory, API tokens, or model files. Use HTTPS for external traffic. Keep the Ollama endpoint private and protect the public chat endpoint with a long random bearer token. Apply request limits and monitor inference latency and resource usage.
