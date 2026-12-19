@@ -1,0 +1,56 @@
+FROM ollama/ollama:latest AS ollama-cpu
+
+# Keep only CPU inference libraries in the final image.
+RUN rm -rf /usr/lib/ollama/cuda* /usr/lib/ollama/rocm* /usr/lib/ollama/vulkan /usr/lib/ollama/mlx_cuda* /usr/lib/ollama/cuda_jetpack*
+
+FROM node:24-bookworm-slim
+
+ENV NODE_ENV=production \
+    HOST=0.0.0.0 \
+    PORT=80 \
+    OLLAMA_HOST=127.0.0.1:11434 \
+    OLLAMA_BASE_URL=http://127.0.0.1:11434 \
+    OLLAMA_MODEL=qwen2.5:0.5b \
+    OLLAMA_KEEP_ALIVE=5m \
+    OLLAMA_NUM_PARALLEL=1 \
+    OLLAMA_MAX_LOADED_MODELS=1 \
+    AI_PROVIDER_TIMEOUT_MS=240000 \
+    MAX_CONTEXT_MESSAGES=12 \
+    MEMORY_DIR=/tmp/ocarliz-ai-data \
+    LD_LIBRARY_PATH=/usr/lib/ollama
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates libvulkan1 libopenblas0 libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=ollama-cpu /bin/ollama /usr/local/bin/ollama
+COPY --from=ollama-cpu /usr/lib/ollama /usr/lib/ollama
+
+WORKDIR /app
+
+COPY package.json ./
+RUN npm install --omit=dev --no-audit --no-fund
+
+COPY src ./src
+COPY scripts/start-vercel-container.sh /usr/local/bin/start-ocarliz
+RUN chmod 0755 /usr/local/bin/start-ocarliz
+
+# Bake the small baseline model into the image to avoid downloading weights
+# during a production cold start.
+RUN set -eu; \
+    OLLAMA_HOST=127.0.0.1:11434 ollama serve >/tmp/ollama-build.log 2>&1 & pid=$!; \
+    trap 'kill "$pid" 2>/dev/null || true' EXIT; \
+    ready=0; \
+    for n in $(seq 1 60); do \
+      if OLLAMA_HOST=127.0.0.1:11434 ollama list >/dev/null 2>&1; then ready=1; break; fi; \
+      sleep 1; \
+    done; \
+    if [ "$ready" -ne 1 ]; then cat /tmp/ollama-build.log; exit 1; fi; \
+    OLLAMA_HOST=127.0.0.1:11434 ollama pull qwen2.5:0.5b; \
+    kill "$pid" 2>/dev/null || true; \
+    wait "$pid" 2>/dev/null || true; \
+    trap - EXIT; \
+    rm -f /tmp/ollama-build.log
+
+EXPOSE 80
+ENTRYPOINT ["/usr/local/bin/start-ocarliz"]
