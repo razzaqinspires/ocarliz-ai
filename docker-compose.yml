@@ -37,7 +37,8 @@ services:
       OLLAMA_MODEL: qwen2.5:3b
       OLLAMA_FALLBACK_MODEL: llama3.2:3b
     depends_on:
-      - ollama-model-init
+      ollama-model-init:
+        condition: service_completed_successfully
     ports:
       - "8787:8787"
     volumes:
