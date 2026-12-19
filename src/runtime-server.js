@@ -1,0 +1,16 @@
+import 'dotenv/config';
+import { OcarLizAgent } from './core/agent.js';
+import { buildProviders } from './core/provider-factory.js';
+import { ProviderManager } from './providers/provider-manager.js';
+import { JsonlMemoryStore } from './storage/memory-store.js';
+import { createApiServer } from './http/server.js';
+const env = (k, d) => process.env[k] ?? d;
+const host = env('HOST', '127.0.0.1'); const port = Number(env('PORT', '8787'));
+const token = String(env('OCARLIZ_API_TOKEN', '')).trim();
+if (token.length < 32) throw new Error('OCARLIZ_API_TOKEN is required and must be at least 32 characters.');
+const providers = buildProviders(process.env);
+if (!providers.length) throw new Error('No AI provider configured. Configure Ollama or a local OpenAI-compatible inference server.');
+const manager = new ProviderManager({ providers });
+const memory = new JsonlMemoryStore(`${env('MEMORY_DIR', './data')}/memory.jsonl`);
+const agent = new OcarLizAgent({ providerManager: manager, memory, maxContext: Number(env('MAX_CONTEXT_MESSAGES', '16')) });
+createApiServer({ agent, providerManager: manager, token, host, port });
